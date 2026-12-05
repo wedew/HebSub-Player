@@ -1,0 +1,6 @@
+# Workspace-level tool config only. The two installable projects are
+# core/ (hebsub-core) and windows-player/ (hebsub-player).
+[tool.pytest.ini_options]
+testpaths = ["core/tests", "windows-player/tests"]
+addopts = "-q --import-mode=importlib"
+pythonpath = ["core/tests"]

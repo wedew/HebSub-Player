@@ -1,0 +1,11 @@
+.venv/
+vendor/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+# API keys and user settings live in %APPDATA%\HebSubPlayer, never here.
+*.env
+config.local.*

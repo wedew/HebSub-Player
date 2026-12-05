@@ -1,0 +1,19 @@
+HebSub Player plays a video with Hebrew subtitles that it finds or translates by itself.
+
+Before the first use, open Settings (Ctrl+,) and enter your own keys:
+  - OpenSubtitles API key   (subtitle downloads)
+  - TMDB API key            (cast list, for correct Hebrew gender)
+  - Gemini API key          (translation to Hebrew)
+The keys are stored only on this PC, in %APPDATA%\HebSubPlayer.
+
+What leaves this PC:
+  - To OpenSubtitles and TMDB: the name and a short fingerprint of the video file.
+  - To Google Gemini: the subtitle text and, when available, the film's audio track,
+    so the translation can match who is speaking.
+
+This package includes mpv, FFmpeg, alass, Qt and other open-source components.
+Their licences, and where to get their source code, are in the "licenses" folder
+of the installed program.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+Subtitles are provided by OpenSubtitles.com.
