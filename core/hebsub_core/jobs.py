@@ -54,10 +54,22 @@ class MatchType(str, Enum):
     transcribed = "transcribed"
 
 
+class RemoteFile(BaseModel):
+    """A file the client serves over HTTP, such as a subtitle next to a video on a TV's USB drive."""
+
+    name: str
+    url: str
+
+
 class JobRequest(BaseModel):
-    """Full mode: send ``path``. Metadata-only mode: send filename, size, duration, moviehash."""
+    """Full mode: send ``path``, or ``url`` and ``filename`` for a video the client serves
+    over HTTP (with Range support). Metadata-only mode: send filename, size, duration, moviehash."""
 
     path: str | None = None
+    url: str | None = None
+    sidecars: list[RemoteFile] = []  # with ``url``: the .srt files next to the video
+    # With ``url``: where to PUT the finished Hebrew subtitle so the client saves it next to the video.
+    save_url: str | None = None
     filename: str | None = None
     size: int | None = None
     duration: float | None = None
@@ -66,6 +78,13 @@ class JobRequest(BaseModel):
     @model_validator(mode="after")
     def _one_mode(self) -> "JobRequest":
         if self.path:
+            return self
+        if self.url:
+            if not self.filename:
+                raise ValueError("Send 'filename' together with 'url'")
+            for address in [self.url] + [s.url for s in self.sidecars] + ([self.save_url] if self.save_url else []):
+                if not address.lower().startswith("http://"):
+                    raise ValueError("'url' must start with http://")
             return self
         missing = [n for n in ("filename", "size", "moviehash") if getattr(self, n) in (None, "")]
         if missing:
@@ -80,16 +99,24 @@ class JobRequest(BaseModel):
 
     @property
     def mode(self) -> JobMode:
-        return JobMode.full if self.path else JobMode.metadata
+        return JobMode.full if self.path or self.url else JobMode.metadata
 
 
 class MediaRef(BaseModel):
-    path: str | None = None  # only in full mode
+    path: str | None = None  # full mode, a file on this PC
+    url: str | None = None  # full mode, a file the client serves over HTTP
+    sidecars: list[RemoteFile] = []
+    save_url: str | None = None
     filename: str
     size: int | None = None
     duration: float | None = None
     moviehash: str | None = None
     streams: list[StreamInfo] = []
+
+    @property
+    def source(self) -> str | None:
+        """What FFmpeg can open to read the video: the path or the URL. None in metadata-only mode."""
+        return self.path or self.url
 
 
 class Job(BaseModel):
@@ -178,7 +205,11 @@ class JobManager:
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="hebsub-job")
 
     def create(self, request: JobRequest) -> Job:
-        if request.mode is JobMode.full:
+        if request.url and not request.path:
+            # The size is read from the client's server when the job runs.
+            media = MediaRef(url=request.url, sidecars=request.sidecars, save_url=request.save_url,
+                             filename=request.filename)
+        elif request.mode is JobMode.full:
             path = Path(request.path)
             media = MediaRef(path=str(path), filename=path.name, size=path.stat().st_size)
         else:
@@ -256,3 +287,9 @@ class JobManager:
         except Exception as exc:  # unexpected: keep the service alive, report the job as failed
             log.exception("Job %s failed", job_id)
             ctx.update(status=JobStatus.error, error=f"Unexpected error: {exc}")
+        finally:
+            for leftover in ctx.state.get("temp_files", []):
+                try:
+                    Path(leftover).unlink(missing_ok=True)
+                except OSError:
+                    pass

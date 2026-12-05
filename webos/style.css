@@ -1,0 +1,69 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: #101418; color: #e8ecf0;
+  font-family: "LG Smart UI", "Segoe UI", Arial, sans-serif;
+  font-size: 2.6vh;
+}
+h1 { font-size: 4.4vh; font-weight: 600; margin: 0; }
+.screen { display: none; position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.screen.on { display: block; }
+.msg { color: #ffb86b; min-height: 3.4vh; margin: 1.5vh 0; }
+#libraryMsg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hint { color: #9aa7b4; line-height: 1.5; }
+
+button, input {
+  font: inherit; color: inherit;
+  background: #1c242c; border: 0.4vh solid #2c3945; border-radius: 1vh;
+  padding: 1.4vh 2.4vh; outline: none;
+}
+button { cursor: pointer; }
+.f:focus, .f.focus { border-color: #4da3ff; background: #24303c; }
+
+/* connect */
+#connect .panel { width: 52vw; margin: 12vh auto 0; }
+#connect label { display: block; margin: 3vh 0 1vh; color: #9aa7b4; }
+#connect input { width: 100%; font-size: 3.4vh; }
+#connect button { margin-top: 4vh; min-width: 16vw; }
+
+/* library */
+#library { padding: 4vh 5vw 0; }
+#library header { display: flex; justify-content: space-between; align-items: center; }
+#library .actions button { margin-left: 1vw; }
+#list { position: absolute; left: 5vw; right: 5vw; top: 19vh; bottom: 3vh; overflow-y: auto; }
+#list::-webkit-scrollbar { width: 0; }
+.item {
+  display: block; width: 100%; text-align: left; margin-bottom: 1vh;
+  padding: 1.6vh 2.4vh; border-radius: 1vh; border: 0.4vh solid transparent; background: #171e25;
+}
+.item { display: flex; justify-content: space-between; align-items: center; }
+.item.folder .name { font-weight: 600; }
+.item .name { flex: 1 1 auto; min-width: 0; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .where { flex: 0 0 auto; color: #7f8c99; font-size: 2vh; margin-left: 2vw; white-space: nowrap; }
+
+/* player */
+#player { background: #000; }
+#video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
+#subs {
+  position: absolute; left: 6vw; right: 6vw; bottom: 6vh; text-align: center;
+  font-size: 5.2vh; line-height: 1.3; font-weight: 600; color: #fff; white-space: pre-line;
+  text-shadow: 0.3vh 0.3vh 0.4vh #000, -0.2vh -0.2vh 0 #000, 0.2vh -0.2vh 0 #000, -0.2vh 0.2vh 0 #000, 0.2vh 0.2vh 0 #000;
+  pointer-events: none;
+}
+#player.osd-on #subs { bottom: 24vh; }
+#status, #toast {
+  position: absolute; display: none; padding: 1.2vh 2vh; border-radius: 1vh;
+  background: rgba(16, 20, 24, 0.82); font-size: 2.4vh; max-width: 60vw;
+}
+#status { left: 3vw; top: 4vh; }
+#toast { right: 3vw; top: 4vh; }
+#osd {
+  position: absolute; display: none; left: 0; right: 0; bottom: 0; padding: 6vh 5vw 3vh;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.9));
+}
+#player.osd-on #osd { display: block; }
+#osdTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 1.6vh; }
+#osd .bar { height: 0.8vh; background: #3a444e; border-radius: 0.4vh; overflow: hidden; }
+#osdFill { height: 100%; width: 0; background: #4da3ff; }
+#osd .row { display: flex; justify-content: space-between; margin-top: 1.2vh; }
+#osd .keys { color: #9aa7b4; font-size: 2vh; margin-top: 1vh; }

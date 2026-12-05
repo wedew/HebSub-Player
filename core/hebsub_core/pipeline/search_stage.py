@@ -40,9 +40,11 @@ class SearchStage:
         title = ctx.state.get("title_info")
         request = SearchRequest(
             filename=job.media.filename, moviehash=job.media.moviehash, parsed=job.parsed,
-            path=job.media.path, streams=job.media.streams, duration=job.media.duration,
+            path=job.media.source, sidecars=job.media.sidecars if job.media.url else None,
+            streams=job.media.streams, duration=job.media.duration,
             tmdb_id=title.tmdb_id if title else None,
             progress=lambda message, fraction: ctx.update(message=message, progress=fraction),
+            cancelled=lambda: ctx.cancelled,
         )
         outcome = find_first(self._steps, request)
         found = outcome.found

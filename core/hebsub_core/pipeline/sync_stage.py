@@ -5,9 +5,11 @@ from typing import Sequence
 
 from ..cache import CacheStore
 from ..jobs import JobContext, JobMode, MatchType, StageName
+from ..media import percent_steps
 from ..providers.base import FoundSubtitle
 from ..providers.sync import Syncer, sync_with_fallback
 from ..subs import normalize_srt
+from ..translate.audio import fetch_audio
 
 
 def add_warning(ctx: JobContext, text: str) -> None:
@@ -42,7 +44,11 @@ class SyncStage:
 
         if found.needs_sync and not audio_synced and job.mode is JobMode.full:
             scratch = entry.dir / "sync-output.tmp.srt"
-            winner, attempts = sync_with_fallback(self._syncers, Path(job.media.path), current, scratch)
+            reference = Path(job.media.path) if job.media.path else self._local_audio(ctx, entry)
+            if ctx.cancelled:
+                return
+            ctx.update(message="Syncing to the audio", progress=None)
+            winner, attempts = sync_with_fallback(self._syncers, reference, current, scratch)
             if winner:
                 text = normalize_srt(scratch.read_text(encoding="utf-8", errors="replace"))
                 audio_synced = True
@@ -67,3 +73,18 @@ class SyncStage:
                    subtitle_version=job.subtitle_version + 1)
         if warning:
             add_warning(ctx, warning)
+
+
+    @staticmethod
+    def _local_audio(ctx: JobContext, entry) -> Path | str:
+        """For a video the client serves over HTTP: its audio as a local file, fetched once
+        with progress reports. Falls back to the URL itself when that fails."""
+        job = ctx.job
+        target = entry.dir / "remote-audio.tmp.mka"
+        ctx.state.setdefault("temp_files", []).append(target)
+        report = percent_steps(
+            lambda fraction: ctx.update(message="Reading the audio over the network", progress=fraction))
+        if fetch_audio(job.media.url, target, job.media.duration, report, lambda: ctx.cancelled):
+            ctx.state["local_audio"] = str(target)
+            return target
+        return job.media.url

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 from pathlib import Path
+from typing import Callable
 
 from pydantic import BaseModel
 
@@ -75,3 +77,57 @@ def probe(path: str | Path) -> MediaInfo:
     except ValueError:
         duration = None
     return MediaInfo(duration=duration, streams=streams)
+
+
+def run_ffmpeg(args: list[str], duration: float | None = None,
+               on_progress: Callable[[float | None], None] = lambda fraction: None,
+               cancelled: Callable[[], bool] = lambda: False) -> bool:
+    """Run FFmpeg on ``args`` (everything after the program name) until it ends.
+
+    For steps that read a whole video, which takes minutes when the video comes over the
+    network: ``on_progress`` gets the fraction of ``duration`` done so far (None when the
+    duration is unknown), and the run is stopped when ``cancelled()`` turns true. There is
+    no time limit, because progress is visible. Returns True when FFmpeg succeeded."""
+    ffmpeg = find_tool("ffmpeg")
+    if not ffmpeg:
+        return False
+    try:
+        process = subprocess.Popen(
+            [ffmpeg, "-nostdin", "-v", "error", "-y", "-progress", "pipe:1", *args],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+            text=True, creationflags=_NO_WINDOW,
+        )
+    except OSError:
+        return False
+
+    def stop_when_cancelled() -> None:
+        while process.poll() is None:
+            if cancelled():
+                process.kill()
+                return
+            try:
+                process.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+
+    threading.Thread(target=stop_when_cancelled, daemon=True).start()
+    on_progress(0.0 if duration else None)
+    for line in process.stdout:
+        key, _, value = line.strip().partition("=")
+        # FFmpeg reports the position as "out_time_us" (microseconds) about twice a second.
+        if key == "out_time_us" and duration and value.lstrip("-").isdigit():
+            on_progress(max(0.0, min(1.0, int(value) / 1_000_000 / duration)))
+    return process.wait() == 0
+
+
+def percent_steps(report: Callable[[float | None], None]) -> Callable[[float | None], None]:
+    """Wrap ``report`` so it is called once per whole percent, not for every FFmpeg report."""
+    shown = [-2]
+
+    def step(fraction: float | None) -> None:
+        percent = -1 if fraction is None else int(fraction * 100)
+        if percent != shown[0]:
+            shown[0] = percent
+            report(fraction)
+
+    return step

@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
+from typing import Callable
 
 from ..binaries import find_tool
+from ..media import run_ffmpeg
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 AUDIO_MIME = "audio/ogg"
@@ -30,3 +33,23 @@ def extract_clip(video_path: str, start_ms: int, end_ms: int) -> bytes | None:
     if result.returncode != 0 or len(result.stdout) < 1000:
         return None
     return result.stdout
+
+
+def fetch_audio(url: str, target: Path, duration: float | None,
+                on_progress: Callable[[float | None], None] = lambda fraction: None,
+                cancelled: Callable[[], bool] = lambda: False) -> bool:
+    """Save the first audio track of a video served over HTTP as a small local file (mono Opus).
+
+    Reading a video over the network is slow, and the sync tools would each read all of it.
+    Fetching the audio once makes them fast, and it is the one long step whose progress can
+    be measured: ``on_progress`` gets the fraction done (None when the duration is unknown).
+    Timings are unchanged, so the local file stands in for the video wherever only the
+    audio matters. Returns False when the file could not be made."""
+    done = run_ffmpeg(
+        ["-i", url, "-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1", "-ar", "48000",
+         "-c:a", "libopus", "-b:a", "64k", "-f", "matroska", str(target)],
+        duration, on_progress, cancelled)
+    ok = done and target.is_file() and target.stat().st_size > 1000
+    if not ok:
+        target.unlink(missing_ok=True)
+    return ok

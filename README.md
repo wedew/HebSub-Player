@@ -49,7 +49,24 @@ replace the code and pause pairing for a minute. Paired devices can start jobs a
 only from the library folders chosen in Settings, and can never read or change settings (the API
 keys). Traffic is plain HTTP, so use this on a trusted home network only.
 
-The plan for the LG TV client is in [docs/webos-plan.md](docs/webos-plan.md).
+The LG TV app is in `webos/` (plain HTML and JavaScript, no build step). It pairs with the PC and
+shows two sources, with the subtitles drawn by the app:
+
+- **The PC's library**, streamed from the PC.
+- **A USB drive attached to the TV** (rooted TVs only). The TV plays the file from the drive. The
+  app starts `webos/usb-server.js` on the TV as root, through the Homebrew Channel; it serves the
+  drive's videos and `.srt` files read-only, on port 8766, to callers that know a random key. The
+  app then sends `POST /jobs {"url": ..., "filename": ..., "sidecars": [...]}` and the PC reads the
+  video over the network, so this is full mode with audio sync. The service always fetches from the
+  address the request came from, whatever host the URL names. For syncing, the PC first fetches the
+  audio track once (about 8 MB/s over a TV's network port) and reports the progress in percent.
+  The finished Hebrew subtitle is sent back (`save_url`) and the TV saves it next to the video, as
+  `Movie.srt` or `Movie.he.srt`; an existing file is never replaced.
+
+To package the app and install it on a rooted TV over SSH, run
+`powershell -ExecutionPolicy Bypass -File scripts\install_webos.ps1 -TvIp <TV address>`; with
+`-BuildOnly` it only writes `build\webos\app.ipk`. The app does not yet convert audio the TV
+cannot decode (DTS, TrueHD). Background research is in [docs/webos-plan.md](docs/webos-plan.md).
 
 ## Layout
 

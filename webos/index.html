@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HebSub Player</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 1. Connect to the PC -->
+<section id="connect" class="screen">
+  <div class="panel">
+    <h1>HebSub Player</h1>
+    <p class="hint">On the PC open HebSub Player &gt; Settings &gt; TV and network. Turn network access on,
+      restart the player, and enter the address and pairing code shown there.</p>
+    <label for="host">PC address</label>
+    <input id="host" class="f" type="text" autocomplete="off" spellcheck="false" placeholder="192.168.1.20:8765">
+    <label for="code">Pairing code</label>
+    <input id="code" class="f" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 digits">
+    <button id="connectBtn" class="f">Connect</button>
+    <p id="connectMsg" class="msg"></p>
+  </div>
+</section>
+
+<!-- 2. Library -->
+<section id="library" class="screen">
+  <header>
+    <h1>HebSub Player</h1>
+    <div class="actions">
+      <button id="refreshBtn" class="f">Refresh</button>
+      <button id="forgetBtn" class="f">Change PC</button>
+    </div>
+  </header>
+  <p id="libraryMsg" class="msg"></p>
+  <div id="list"></div>
+</section>
+
+<!-- 3. Player -->
+<section id="player" class="screen">
+  <video id="video"></video>
+  <div id="subs"></div>
+  <div id="status"></div>
+  <div id="toast"></div>
+  <div id="osd">
+    <div id="osdTitle"></div>
+    <div class="bar"><div id="osdFill"></div></div>
+    <div class="row">
+      <span id="osdState"></span>
+      <span id="osdTime"></span>
+    </div>
+    <div class="keys">OK play/pause &nbsp;·&nbsp; ◀ ▶ seek &nbsp;·&nbsp; ▲ ▼ subtitle timing &nbsp;·&nbsp; Back to library</div>
+  </div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>

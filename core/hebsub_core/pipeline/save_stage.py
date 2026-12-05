@@ -8,7 +8,7 @@ from typing import Callable
 from ..cache import CacheStore
 from ..config import Settings
 from ..jobs import JobContext, MatchType, StageName
-from ..providers.local import find_sidecar
+from ..providers.local import download, find_sidecar, pick_sidecar
 from ..subs import compose_srt, parse_srt, with_rtl_marks
 from .sync_stage import add_warning
 
@@ -43,7 +43,8 @@ class SaveStage:
 
     def run(self, ctx: JobContext) -> None:
         job = ctx.job
-        if not job.media.path or not self._get_settings().save_next_to_video:
+        remote = bool(job.media.url and job.media.save_url)
+        if not (job.media.path or remote) or not self._get_settings().save_next_to_video:
             return  # metadata-only mode has no folder to write to
         entry = self._cache.entry(job.media.moviehash)
         hebrew = entry.read(entry.hebrew_path)
@@ -53,6 +54,9 @@ class SaveStage:
         source = entry.meta().get("source") or {}
         if source.get("match_type") == MatchType.embedded.value and source.get("lang") == "he":
             return  # the video file already contains this Hebrew subtitle
+        if remote:
+            self._send_to_client(ctx, entry, hebrew)
+            return
         video = Path(job.media.path)
         try:
             target = sidecar_target(video)
@@ -70,3 +74,30 @@ class SaveStage:
             return
         entry.update_meta(saved_to=str(target))
         ctx.update(saved_subtitle=str(target))
+
+    @staticmethod
+    def _send_to_client(ctx: JobContext, entry, hebrew: str) -> None:
+        """The video is on the client's drive (a TV's USB drive): the client saves the file.
+        It picks the name by the same rule and never replaces a file."""
+        import httpx
+
+        media = ctx.job.media
+        stem = Path(media.filename).stem
+        candidates = [(f.name, lambda f=f: download(f.url)) for f in media.sidecars]
+        if pick_sidecar(stem, candidates, "he") is not None:
+            return  # a Hebrew subtitle is already next to the video
+        body = compose_srt(with_rtl_marks(parse_srt(hebrew))).replace("\n", "\r\n").encode("utf-8-sig")
+        try:
+            response = httpx.put(media.save_url, content=body, timeout=30,
+                                 headers={"Content-Type": "application/x-subrip"})
+            if response.status_code == 409:
+                return  # both file names are taken
+            response.raise_for_status()
+            saved = str(response.json().get("saved") or "")
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("Could not save the subtitle on the client's drive: %s", exc)
+            add_warning(ctx, "The subtitle could not be saved next to the video on the device's drive")
+            return
+        if saved:
+            entry.update_meta(saved_to=saved)
+            ctx.update(saved_subtitle=saved)

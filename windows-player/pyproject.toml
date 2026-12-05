@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hebsub-player"
-version = "0.1.2"
+version = "0.1.6"
 description = "HebSub Player for Windows: PySide6 + mpv front end for the hebsub-core service"
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"

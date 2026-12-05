@@ -31,7 +31,7 @@ class SyncResult:
 class Syncer(Protocol):
     name: str
 
-    def sync(self, video: Path, subtitle_in: Path, subtitle_out: Path) -> SyncResult: ...
+    def sync(self, video: Path | str, subtitle_in: Path, subtitle_out: Path) -> SyncResult: ...
 
 
 def _output_is_usable(subtitle_in: Path, subtitle_out: Path) -> bool:
@@ -83,7 +83,7 @@ def alignment_is_plausible(subtitle_in: Path, subtitle_out: Path) -> tuple[bool,
 class FfsubsyncSyncer:
     name = "ffsubsync"
 
-    def sync(self, video: Path, subtitle_in: Path, subtitle_out: Path) -> SyncResult:
+    def sync(self, video: Path | str, subtitle_in: Path, subtitle_out: Path) -> SyncResult:
         try:
             from ffsubsync.ffsubsync import make_parser, run
         except ImportError as exc:
@@ -139,7 +139,7 @@ class AlassSyncer:
 
     name = "alass"
 
-    def sync(self, video: Path, subtitle_in: Path, subtitle_out: Path) -> SyncResult:
+    def sync(self, video: Path | str, subtitle_in: Path, subtitle_out: Path) -> SyncResult:
         exe = find_alass()
         if not exe:
             return SyncResult(False, self.name, detail="alass was not found")
@@ -167,7 +167,7 @@ class AlassSyncer:
         return SyncResult(True, self.name, detail=f"aligned by alass: {why}")
 
 
-def sync_with_fallback(syncers: Sequence[Syncer], video: Path, subtitle_in: Path,
+def sync_with_fallback(syncers: Sequence[Syncer], video: Path | str, subtitle_in: Path,
                        subtitle_out: Path) -> tuple[SyncResult | None, list[SyncResult]]:
     """Run the syncers in order until one succeeds. Returns (winner or None, all attempts)."""
     attempts: list[SyncResult] = []

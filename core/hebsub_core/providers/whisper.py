@@ -86,7 +86,8 @@ class WhisperSource:
         settings = self._get_settings()
         if lang != "en" or not request.path or not settings.whisper_enabled:
             return None
-        request.progress("Preparing transcription", None)
+        remote = request.path.lower().startswith("http://")
+        request.progress("Reading the audio over the network" if remote else "Preparing transcription", None)
         try:
             audio = decode_audio(request.path)
             try:

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Protocol, Sequence
 
 from ..identify import ParsedName
-from ..jobs import MatchType
+from ..jobs import MatchType, RemoteFile
 from ..media import StreamInfo
 from ..subs import compose_srt, fix_legacy_rtl_punctuation, parse_srt
 
@@ -22,12 +22,16 @@ class SearchRequest:
     filename: str
     moviehash: str
     parsed: ParsedName
+    # What FFmpeg can open: a path on this PC or an http:// URL served by the client.
     path: str | None = None  # None in metadata-only mode: the service cannot read the video
+    # Set when ``path`` is a URL: the .srt files next to the video, as the client listed them.
+    sidecars: list[RemoteFile] | None = None
     streams: list[StreamInfo] = field(default_factory=list)
     duration: float | None = None
     tmdb_id: int | None = None
     # Sources that take long (transcription) report here: (message, fraction or None).
     progress: Callable[[str, float | None], None] = lambda message, fraction: None
+    cancelled: Callable[[], bool] = lambda: False  # true once the viewer has left
 
 
 @dataclass

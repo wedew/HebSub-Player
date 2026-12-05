@@ -6,6 +6,7 @@ import hmac
 import os
 from pathlib import Path
 from typing import Sequence
+from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -49,6 +50,17 @@ class LibraryItem(BaseModel):
     name: str
     folder: str
     size: int
+
+
+def _with_host(url: str, host: str) -> str:
+    """``url`` with its host replaced by ``host``; the port, path and query are kept."""
+    parts = urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    address = f"[{host}]" if ":" in host else host
+    return urlunsplit(("http", f"{address}:{port}" if port else address, parts.path, parts.query, ""))
 
 
 def create_app(
@@ -200,6 +212,15 @@ def create_app(
     # --- jobs -----------------------------------------------------------------
     @api.post("/jobs", status_code=201)
     def create_job(request: JobRequest, http: Request) -> Job:
+        if request.url and not request.path and http.state.role == "device":
+            # A device may only offer files it serves itself: whatever host it wrote,
+            # the video and its subtitles are fetched from the address that is calling.
+            caller = http.client.host if http.client else ""
+            request.url = _with_host(request.url, caller)
+            for sidecar in request.sidecars:
+                sidecar.url = _with_host(sidecar.url, caller)
+            if request.save_url:
+                request.save_url = _with_host(request.save_url, caller)
         if request.path and http.state.role == "device" and not in_library(Path(request.path).resolve()):
             # A LAN device may only open what the PC's owner put in the library.
             raise HTTPException(403, "That file is not inside a library folder")
@@ -264,7 +285,7 @@ def create_app(
     def job_video(job_id: str, http: Request) -> FileResponse:
         job = job_or_404(job_id)
         if not job.media.path:
-            raise HTTPException(409, "This job is metadata-only; the service has no access to the video")
+            raise HTTPException(409, "The video of this job is not on this PC, so it cannot be streamed from here")
         if http.state.role == "device" and not in_library(Path(job.media.path).resolve()):
             # A job the PC's own player started for a file outside the library stays private.
             raise HTTPException(403, "That file is not inside a library folder")

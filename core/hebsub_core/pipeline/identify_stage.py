@@ -10,7 +10,7 @@ from ..config import Settings
 from ..identify import parse_filename
 from ..jobs import JobContext, JobMode, StageError, StageName
 from ..media import ProbeError, probe
-from ..moviehash import FileTooSmallError, moviehash
+from ..moviehash import FileTooSmallError, moviehash, moviehash_from_url
 from ..providers.tmdb import TitleInfo, TmdbClient, TmdbError
 
 log = logging.getLogger(__name__)
@@ -33,15 +33,19 @@ class IdentifyStage:
         parsed = parse_filename(job.media.filename)
         ctx.update(parsed=parsed)
         if job.mode is JobMode.full:
-            path = job.media.path
+            size = job.media.size
             try:
-                info = probe(path)
-                file_hash = moviehash(path)
+                if job.media.path:
+                    file_hash = moviehash(job.media.path)
+                else:
+                    file_hash, size = moviehash_from_url(job.media.url)
+                info = probe(job.media.source)
             except (ProbeError, FileTooSmallError) as exc:
                 raise StageError(str(exc)) from exc
             except OSError as exc:
-                raise StageError(f"Cannot read the file: {exc.strerror or exc}") from exc
-            job = ctx.update_media(moviehash=file_hash, duration=info.duration, streams=info.streams)
+                where = "the file" if job.media.path else "the video from the device that is playing it"
+                raise StageError(f"Cannot read {where}: {exc.strerror or exc}") from exc
+            job = ctx.update_media(moviehash=file_hash, size=size, duration=info.duration, streams=info.streams)
         # In metadata-only mode the client already supplied size, duration and hash.
 
         entry = self._cache.entry(job.media.moviehash)

@@ -89,7 +89,8 @@ class TranslateStage:
         if not settings.tmdb_api_key and not ctx.state.get("title_info"):
             add_warning(ctx, "The TMDB API key is not set, so he/she in the Hebrew may be wrong "
                              "(open Settings to add it)")
-        video = job.media.path
+        # A remote video's audio may already be here as a local file (fetched for syncing).
+        video = ctx.state.get("local_audio") or job.media.source
         translator = BatchTranslator(backend, ctx.state.get("title_info"),
                                      fallback_title=job.parsed.title if job.parsed else None)
         batches = make_batches(cues)

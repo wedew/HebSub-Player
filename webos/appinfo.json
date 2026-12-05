@@ -1,0 +1,14 @@
+{
+  "id": "com.hebsub.player",
+  "version": "0.1.6",
+  "vendor": "HebSub",
+  "type": "web",
+  "main": "index.html",
+  "title": "HebSub Player",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#101418",
+  "iconColor": "#101418",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}
