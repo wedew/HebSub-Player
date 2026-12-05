@@ -11,6 +11,13 @@ from .core_client import CoreClient
 
 WHISPER_MODELS = ["tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"]
 
+# Where each service's API key is created.
+KEY_LINKS = {
+    "opensubtitles_api_key": "https://www.opensubtitles.com/he/consumers",
+    "tmdb_api_key": "https://www.themoviedb.org/settings/api",
+    "gemini_api_key": "https://aistudio.google.com/api-keys",
+}
+
 
 def lan_summary(lan: dict) -> str:
     """What a person needs to connect a TV, or why they cannot yet."""
@@ -62,22 +69,25 @@ class SettingsDialog(QDialog):
         subs = QGroupBox("OpenSubtitles (subtitle downloads)", self)
         form = QFormLayout(subs)
         form.addRow("API key", secret("opensubtitles_api_key"))
+        form.addRow("", self._key_link("opensubtitles_api_key"))
         self._os_user = QLineEdit(current.get("opensubtitles_username", ""), self)
         form.addRow("Username (optional)", self._os_user)
         form.addRow("Password (optional)", secret("opensubtitles_password"))
         form.addRow(self._note("Without a username, OpenSubtitles allows 5 downloads a day. "
-                               "Get a key at opensubtitles.com under API consumers."))
+                               "The key is created under API consumers."))
         layout.addWidget(subs)
 
         tmdb = QGroupBox("TMDB (cast list for correct Hebrew gender)", self)
         form = QFormLayout(tmdb)
         form.addRow("API key", secret("tmdb_api_key"))
+        form.addRow("", self._key_link("tmdb_api_key"))
         form.addRow(self._note("This product uses the TMDB API but is not endorsed or certified by TMDB."))
         layout.addWidget(tmdb)
 
         gemini = QGroupBox("Gemini (translation to Hebrew)", self)
         form = QFormLayout(gemini)
         form.addRow("API key", secret("gemini_api_key"))
+        form.addRow("", self._key_link("gemini_api_key"))
         self._gemini_model = QLineEdit(current.get("gemini_model", ""), self)
         form.addRow("Model", self._gemini_model)
         self._gemini_fallback = QLineEdit(current.get("gemini_fallback_model", ""), self)
@@ -161,6 +171,14 @@ class SettingsDialog(QDialog):
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
+
+    def _key_link(self, name: str) -> QLabel:
+        """A clickable link, opened in the browser, to the page where the key is created."""
+        url = KEY_LINKS[name]
+        label = QLabel(f'<a href="{url}">Create an API key</a>', self)
+        label.setOpenExternalLinks(True)
+        label.setToolTip(url)
+        return label
 
     def _note(self, text: str) -> QLabel:
         label = QLabel(text, self)
