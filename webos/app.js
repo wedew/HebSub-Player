@@ -393,7 +393,12 @@
     show('player');
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     play = { item: item, job: null, finished: false, cues: [], lang: '', version: -1, loading: false,
-             shown: '', seekTo: null, state: fileState(item.path), timers: [] };
+             shown: '', seekTo: null, state: fileState(item.path), timers: [],
+             // mode: 0 the TV plays the file itself, 1 the PC converts the sound, 2 the picture too.
+             // offset: where in the video the converted stream starts. played: how far this
+             // stream got. wantStream: a conversion is waiting for the PC to answer about the job.
+             mode: 0, offset: 0, played: 0, retries: 0, streamLoad: 0, wantStream: false,
+             jobFailed: false, failed: false };
     $('subs').textContent = '';
     $('osdTitle').textContent = item.name;
     banner('toast', '');
@@ -417,12 +422,15 @@
     api('POST', '/jobs', request, function (error, job) {
       if (play !== mine) return;
       if (error || !job) {
-        banner('status', (item.usb ? 'No subtitles: ' : '') + (error || 'Could not open the video.'), item.usb ? 12 : 0);
+        mine.jobFailed = true;
+        if (mine.wantStream) giveUp('');
+        else banner('status', (item.usb ? 'No subtitles: ' : '') + (error || 'Could not open the video.'), item.usb ? 12 : 0);
         return;
       }
       mine.job = job;
       if (!item.usb) startVideo(base + '/jobs/' + job.id + '/video?token=' + encodeURIComponent(token));
       onJob(job);
+      if (mine.wantStream) convertFrom(mine.wantStream.at, mine.wantStream.mode);
     });
   }
 
@@ -432,15 +440,109 @@
     showOsd();
   }
 
-  function closeVideo() {
+  // Where the viewer is in the video. A converted stream counts from its own start.
+  function position() {
+    return play ? play.offset + video.currentTime : 0;
+  }
+
+  function totalTime() {
+    if (play && play.mode) return (play.job && play.job.media && play.job.media.duration) || 0;
+    return video.duration || 0;
+  }
+
+  var CODEC_NAMES = { hevc: 'H.265', h264: 'H.264', av1: 'AV1', vp9: 'VP9', mpeg4: 'MPEG-4', mpeg2video: 'MPEG-2',
+                      vc1: 'VC-1', eac3: 'E-AC3', ac3: 'AC3', dts: 'DTS', truehd: 'TrueHD', aac: 'AAC',
+                      opus: 'Opus', flac: 'FLAC', mp3: 'MP3', vorbis: 'Vorbis' };
+
+  // "H.265 video, DTS audio", from what the PC read in the file; empty when it is not known.
+  function formatText() {
+    var streams = (play && play.job && play.job.media && play.job.media.streams) || [];
+    var parts = [];
+    ['video', 'audio'].forEach(function (kind) {
+      for (var i = 0; i < streams.length; i++) {
+        if (streams[i].type === kind && streams[i].codec) {
+          parts.push((CODEC_NAMES[streams[i].codec] || streams[i].codec.toUpperCase()) + ' ' + kind);
+          break;
+        }
+      }
+    });
+    return parts.join(', ');
+  }
+
+  function giveUp(reason) {
+    var p = play, format = formatText();
+    p.failed = true;
+    p.wantStream = false;
+    banner('status', 'The TV cannot play this video' + (format ? ' (' + format + ')' : '') +
+      (reason ? '. ' + reason : p.mode ? ', also not after the PC converted it.' :
+       ', and the PC is not available to convert it.'));
+  }
+
+  // Plays the video from `at` seconds as a stream the PC converts for this TV.
+  // mode 1: the sound is converted; mode 2: the picture too.
+  function convertFrom(at, mode) {
+    var p = play;
+    if (!p) return;
+    if (!p.job) {  // a USB video starts playing before the PC has answered
+      if (p.jobFailed) giveUp(''); else p.wantStream = { at: at, mode: mode };
+      return;
+    }
+    p.wantStream = false;
+    p.mode = mode;
+    p.offset = at;
+    p.seekTo = at;  // shown as the position until the new stream plays
+    p.played = 0;
+    var mine = ++p.streamLoad;
+    video.removeAttribute('src');
+    video.load();
+    var query = '&video=' + (mode === 2 ? 'convert' : 'copy');
+    api('GET', '/jobs/' + p.job.id + '/stream/start?at=' + at.toFixed(3) + query, null, function (error, plan) {
+      if (play !== p || p.streamLoad !== mine) return;
+      if (error || !plan) { giveUp(error || ''); return; }
+      if (plan.video === 'convert') p.mode = 2;  // the PC knows this TV will not take the picture as it is
+      p.offset = plan.start;
+      startVideo(base + '/jobs/' + p.job.id + '/stream?start=' + plan.start + '&video=' + plan.video +
+                 '&n=' + mine + '&token=' + encodeURIComponent(token));
+    });
+  }
+
+  // The TV refused the file or the stream broke. Try the next way to play it.
+  function playbackFailed(code) {
+    var p = play;
+    if (p.failed) return;
+    var at = p.seekTo !== null ? p.seekTo : position();
+    if (p.mode === 0) {
+      if (code !== 3 && code !== 4) {  // not about the format: the drive or the network
+        banner('status', 'The video stopped loading (error ' + code + ').');
+        return;
+      }
+      if (at < 1 && p.state.t > 30) at = p.state.t;  // it never started: go to where the viewer left off
+      banner('toast', 'The TV cannot play this file as it is. The PC is converting it...', 8);
+      convertFrom(at, 1);
+    } else if (p.played > 2) {
+      // It was playing, so the format is fine and the connection broke: carry on from here.
+      if (p.played > 30) p.retries = 0;
+      if (++p.retries > 3) giveUp('The connection to the PC keeps breaking.');
+      else convertFrom(at, p.mode);
+    } else if (p.mode === 1) {
+      convertFrom(at, 2);
+    } else {
+      giveUp('');
+    }
+  }
+
+  function closeVideo(watchedToTheEnd) {
     if (!play) return;
     var old = play;
+    var at = position(), total = totalTime();
     play = null;
     old.timers.forEach(clearInterval);
     clearTimeout(seekTimer);
-    if (video.currentTime > 0) {
-      var nearEnd = video.duration && video.currentTime > video.duration - 120;
-      old.state.t = nearEnd ? 0 : video.currentTime;
+    if (watchedToTheEnd) {
+      old.state.t = 0;
+      save('files', files);
+    } else if (at > 0 && !old.failed) {
+      old.state.t = total && at > total - 120 ? 0 : at;
       save('files', files);
     }
     video.pause();
@@ -477,6 +579,10 @@
         $('subs').setAttribute('dir', p.lang === 'he' ? 'rtl' : 'ltr');
       }, true);
     }
+    if (p.failed) {  // the message that the video cannot be played stays on screen
+      p.finished = job.status === 'error' || job.status === 'cancelled' || job.status === 'done';
+      return;
+    }
     if (job.status === 'error') {
       p.finished = true;
       banner('status', 'Subtitles failed: ' + (job.error || job.message || 'unknown error'), 12);
@@ -507,7 +613,8 @@
   function drawSubtitle() {
     var p = play;
     if (!p) return;
-    var now = video.currentTime - p.state.d, text = '';
+    if (video.currentTime > p.played) p.played = video.currentTime;
+    var now = position() - p.state.d, text = '';
     for (var i = 0; i < p.cues.length; i++) {
       var cue = p.cues[i];
       if (cue.start > now) break;
@@ -520,17 +627,17 @@
   // Tells the PC where the viewer is, so that part is translated first; also saves the resume position.
   function heartbeat() {
     var p = play;
-    if (!p || video.paused) return;
-    if (video.currentTime > 0) { p.state.t = video.currentTime; save('files', files); }
-    if (p.job && !p.finished) api('POST', '/jobs/' + p.job.id + '/playhead', { position: video.currentTime }, function () {});
+    if (!p || video.paused || p.failed) return;
+    if (video.currentTime > 0) { p.state.t = position(); save('files', files); }
+    if (p.job && !p.finished) api('POST', '/jobs/' + p.job.id + '/playhead', { position: position() }, function () {});
   }
 
   function drawOsd() {
-    var position = play && play.seekTo !== null ? play.seekTo : video.currentTime;
-    var duration = video.duration || 0;
-    $('osdFill').style.width = (duration ? Math.min(100, position / duration * 100) : 0) + '%';
-    $('osdTime').textContent = clock(position) + ' / ' + clock(duration);
-    $('osdState').textContent = video.paused ? 'Paused' : 'Playing';
+    var at = play && play.seekTo !== null ? play.seekTo : position();
+    var duration = totalTime();
+    $('osdFill').style.width = (duration ? Math.min(100, at / duration * 100) : 0) + '%';
+    $('osdTime').textContent = clock(at) + ' / ' + clock(duration);
+    $('osdState').textContent = (video.paused ? 'Paused' : 'Playing') + (play && play.mode ? '  (converted by the PC)' : '');
   }
 
   function showOsd() {
@@ -551,16 +658,21 @@
   // Several quick presses add up to one seek.
   function seekBy(seconds) {
     var p = play;
-    if (!p || !video.duration) return;
-    var from = p.seekTo !== null ? p.seekTo : video.currentTime;
-    p.seekTo = Math.max(0, Math.min(video.duration - 2, from + seconds));
+    var total = totalTime();
+    if (!p || !total || p.failed) return;
+    var from = p.seekTo !== null ? p.seekTo : position();
+    var target = p.seekTo = Math.max(0, Math.min(total - 2, from + seconds));
     showOsd();
     clearTimeout(seekTimer);
     seekTimer = setTimeout(function () {
       if (play !== p) return;
-      video.currentTime = p.seekTo;
-      p.seekTo = null;
-      if (p.job && !p.finished) api('POST', '/jobs/' + p.job.id + '/playhead', { position: video.currentTime }, function () {});
+      if (p.mode) {
+        convertFrom(target, p.mode);  // a converted stream cannot jump; a new one starts there
+      } else {
+        video.currentTime = target;
+        p.seekTo = null;
+      }
+      if (p.job && !p.finished) api('POST', '/jobs/' + p.job.id + '/playhead', { position: target }, function () {});
     }, 400);
   }
 
@@ -573,19 +685,26 @@
   }
 
   video.addEventListener('loadedmetadata', function () {
-    if (play && play.state.t > 30 && play.state.t < video.duration - 60) {
+    if (!play) return;
+    if (play.mode) {  // a converted stream already starts at the right place
+      play.seekTo = null;
+    } else if (play.state.t > 30 && play.state.t < video.duration - 60) {
       video.currentTime = play.state.t;
       banner('toast', 'Resumed from ' + clock(play.state.t), 4);
     }
   });
   video.addEventListener('ended', function () {
-    if (play) { play.state.t = 0; save('files', files); video.currentTime = 0; }
-    closeVideo();
+    if (!play) return;
+    var total = totalTime();
+    if (play.mode && total && position() < total - 30) {  // the stream was cut short
+      playbackFailed(2);
+      return;
+    }
+    closeVideo(true);
   });
   video.addEventListener('error', function () {
     if (!play || !video.getAttribute('src')) return;
-    banner('status', 'The TV cannot play this file' + (video.error ? ' (error ' + video.error.code + ')' : '') +
-      '. Its video or audio format (for example DTS audio) may not be supported by this TV.');
+    playbackFailed(video.error ? video.error.code : 0);
   });
   video.addEventListener('pause', function () { if (play) showOsd(); });
   video.addEventListener('click', function () { if (play) togglePlay(); });
@@ -602,7 +721,7 @@
       case KEY.FORWARD: seekBy(60); break;
       case KEY.UP: nudgeDelay(0.1); break;
       case KEY.DOWN: nudgeDelay(-0.1); break;
-      case KEY.BACK: case KEY.ESC: case KEY.STOP: closeVideo(); break;
+      case KEY.BACK: case KEY.ESC: case KEY.STOP: closeVideo(false); break;
       default: return false;
     }
     return true;

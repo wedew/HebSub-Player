@@ -65,8 +65,18 @@ shows two sources, with the subtitles drawn by the app:
 
 To package the app and install it on a rooted TV over SSH, run
 `powershell -ExecutionPolicy Bypass -File scripts\install_webos.ps1 -TvIp <TV address>`; with
-`-BuildOnly` it only writes `build\webos\app.ipk`. The app does not yet convert audio the TV
-cannot decode (DTS, TrueHD). Background research is in [docs/webos-plan.md](docs/webos-plan.md).
+`-BuildOnly` it only writes `build\webos\app.ipk`. Background research is in
+[docs/webos-plan.md](docs/webos-plan.md).
+
+When the TV refuses a file (an audio or video format it cannot decode, such as DTS), the app
+switches to a stream the PC converts while sending it: `GET /jobs/{id}/stream?start=<seconds>`,
+an MPEG transport stream with the picture copied and the sound as stereo AAC. If the TV refuses
+that too, the app asks again with `video=convert` and the PC also converts the picture to H.264
+(1080p at most), on the graphics card when it can. For a USB video the PC reads the file from the
+TV and sends the converted stream back, so the video crosses the network twice. A converted stream
+cannot be seeked, so every jump starts a new stream (`GET /jobs/{id}/stream/start?at=<seconds>`
+says where it will really begin). This path has automated tests on the PC side but has not yet
+been confirmed on a TV.
 
 ## Layout
 

@@ -1,4 +1,4 @@
-"""The HTTP API. Every client (Windows player now, webOS later) uses only this."""
+"""The HTTP API. Every client (the Windows player, the webOS TV app) uses only this."""
 from __future__ import annotations
 
 import asyncio
@@ -18,8 +18,9 @@ from ..cache import CacheStore
 from ..config import SettingsStore
 from ..jobs import Job, JobManager, JobRequest, JobStatus, Stage
 from ..lan import LanAccess, PairingError
-from ..media import VIDEO_EXTENSIONS, is_video_file
+from ..media import VIDEO_EXTENSIONS, ProbeError, is_video_file, probe
 from ..pipeline import default_stages
+from ..stream import ActiveStreams, StreamError, first_codec, keyframe_before, must_convert_video, open_stream
 from ..subs import compose_srt, compose_vtt, parse_srt, with_rtl_marks
 
 _MEDIA_TYPES = {
@@ -90,6 +91,7 @@ def create_app(
     app.state.cache = cache
     lan = LanAccess(store)
     app.state.lan = lan
+    streams = ActiveStreams()
     # A TV app is a web page from another origin. Access is by token, never by cookie,
     # so allowing any origin does not widen who can call.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
@@ -279,17 +281,77 @@ def create_app(
     def cancel_job(job_id: str) -> Job:
         """Stop working on a job (the viewer opened something else). Finished parts stay cached."""
         job_or_404(job_id)
+        streams.stop(job_id)
         return manager.cancel(job_id)
+
+    def readable_source(job: Job, http: Request) -> str:
+        """What FFmpeg opens to read the job's video, if this caller may have it."""
+        if not job.media.source:
+            raise HTTPException(409, "The PC cannot read the video of this job")
+        if job.media.path and http.state.role == "device" and not in_library(Path(job.media.path).resolve()):
+            # A job the PC's own player started for a file outside the library stays private.
+            raise HTTPException(403, "That file is not inside a library folder")
+        return job.media.source
 
     @api.get("/jobs/{job_id}/video")
     def job_video(job_id: str, http: Request) -> FileResponse:
         job = job_or_404(job_id)
         if not job.media.path:
             raise HTTPException(409, "The video of this job is not on this PC, so it cannot be streamed from here")
-        if http.state.role == "device" and not in_library(Path(job.media.path).resolve()):
-            # A job the PC's own player started for a file outside the library stays private.
-            raise HTTPException(403, "That file is not inside a library folder")
-        return video_response(Path(job.media.path))
+        return video_response(Path(readable_source(job, http)))
+
+    # --- converted stream, for a TV that cannot play the file as it is -----------------
+    def stream_plan(job: Job, source: str, video: str) -> dict:
+        media_streams = job.media.streams
+        if not media_streams:  # asked before the job read the file
+            try:
+                media_streams = probe(source).streams
+            except (ProbeError, OSError) as exc:
+                raise HTTPException(502, f"The PC cannot read the video: {exc}") from exc
+        convert = video == "convert" or must_convert_video(media_streams)
+        return {"video": "convert" if convert else "copy", "duration": job.media.duration,
+                "video_codec": first_codec(media_streams, "video"),
+                "audio_codec": first_codec(media_streams, "audio")}
+
+    @api.get("/jobs/{job_id}/stream/start")
+    def stream_start(job_id: str, http: Request, at: float = 0.0, video: str = "copy") -> dict:
+        """Where a converted stream asked for at ``at`` seconds really starts, and how it is made.
+
+        ``video=copy`` keeps the picture as it is when the TV is likely to play it and converts
+        only the sound; such a stream can only start on a keyframe, so ``start`` may be a few
+        seconds before ``at``. ``video=convert`` also converts the picture to H.264. The answer's
+        ``video`` says which of the two the PC will do. Pass ``start`` and ``video`` on to
+        ``GET /jobs/{id}/stream``."""
+        job = job_or_404(job_id)
+        source = readable_source(job, http)
+        plan = stream_plan(job, source, video)
+        at = max(0.0, at)
+        plan["start"] = at if plan["video"] == "convert" else keyframe_before(source, at)
+        return plan
+
+    @api.get("/jobs/{job_id}/stream")
+    async def job_stream(job_id: str, http: Request, start: float = 0.0, video: str = "copy") -> StreamingResponse:
+        """The video from ``start`` seconds on, converted while it is sent: an MPEG transport
+        stream with stereo AAC sound. It cannot be seeked; ask for a new stream instead. Its
+        clock starts at zero, so the position in the video is ``start`` plus the player's time."""
+        job = job_or_404(job_id)
+        source = readable_source(job, http)
+        try:
+            process, first = await asyncio.to_thread(open_stream, source, max(0.0, start), video == "convert")
+        except StreamError as exc:
+            raise HTTPException(502, str(exc)) from exc
+        streams.replace(job_id, process)
+
+        async def body():
+            chunk = first
+            try:
+                while chunk:
+                    yield chunk
+                    chunk = await asyncio.to_thread(process.stdout.read, 65536)
+            finally:  # the end of the video, or the TV closed the connection
+                streams.stop(job_id, process)
+
+        return StreamingResponse(body(), media_type="video/mp2t", headers={"Cache-Control": "no-store"})
 
     @api.get("/jobs/{job_id}/subtitles.{fmt}")
     def job_subtitles(job_id: str, fmt: str):
