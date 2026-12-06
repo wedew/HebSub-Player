@@ -6,7 +6,7 @@ import json
 from ..providers.tmdb import TitleInfo
 from .batching import Batch
 
-PROMPT_VERSION = "1"  # bump to invalidate cached batch translations when the rules change
+PROMPT_VERSION = "2"  # bump to invalidate cached batch translations when the rules change
 
 RULES = """\
 You are a professional subtitle translator for Israeli television. Translate English subtitle \
@@ -24,6 +24,20 @@ person being spoken to. English does not, so you must work it out for every line
 Decide using, in this order: the attached audio (the speakers' voices), the cast list below \
 (character names with genders), names and titles used in the dialogue ("Mrs.", "sir", "mom"), \
 and the surrounding lines. When the audio is provided, listen to it for every line.
+The speaker and the listener are different people, and each word takes the gender of the person \
+it describes: "I" forms follow the speaker, "you" forms follow the listener. Never let the \
+speaker's gender spread to the "you" forms. A woman talking to a man: "אני בטוחה שאתה יודע". \
+A man talking to a woman: "אני בטוח שאת יודעת".
+Follow the scene: work out which characters are in it (from names in the dialogue, the cast list \
+and the voices) and who is talking to whom. In a conversation between two people the listener is \
+the other one; a person mentioned as "he" or "she" is a third person, not the listener.
+Speakers do not alternate on every line. One person often goes on for several lines in a row: a \
+line that continues or adds to the line before it ("by the way...", "so is...", "and...", the \
+rest of a sentence) belongs to the same speaker, talking to the same listener. Change the speaker \
+only when the voice changes or the line is clearly a reply.
+For every line, before you write the Hebrew, fill in "speaker" and "listener" (a character name, \
+or a short description such as "older woman") and their genders. Then write Hebrew that agrees \
+with exactly those genders.
 If the gender of a speaker or listener truly cannot be determined, phrase the line so that it \
 avoids a gendered form; only if that is impossible, use the masculine.
 
@@ -35,6 +49,10 @@ break where the source has one if it reads well.
 - Write names in Hebrew letters and spell each name the same way every time.
 - When one subtitle holds two speakers, keep the leading "- " on each of their lines.
 - No vowel points (nikud). Normal Hebrew punctuation in logical order. No explanations or notes.
+- Hebrew letters only. Never use a letter from any other alphabet (Arabic, Persian, Latin, \
+Cyrillic or any other), not even one letter inside a Hebrew word. Write names, places, brands and \
+abbreviations in Hebrew letters too ("FBI" is "אף-בי-איי", "DNA" is "די-אן-איי"). Digits and \
+punctuation are fine.
 - Leave music symbols and sound descriptions in the same position; translate lyrics and \
 descriptions that are in English.
 
@@ -43,7 +61,9 @@ STRUCTURE (your answer is checked by a program)
 are there to help you understand the scene; never include them in your answer.
 - Return exactly one item for every id under "translate", with the same id. Never merge two \
 lines, split a line, skip a line or change the order, even when a sentence continues across lines.
-- Answer with JSON only: {"translations": [{"id": <number>, "he": "<Hebrew text>"}, ...]}
+- Answer with JSON only: {"translations": [{"id": <number>, "speaker": "<who says the line>", \
+"speaker_gender": "male|female|group|unknown", "listener": "<who it is said to>", \
+"listener_gender": "male|female|group|unknown", "he": "<Hebrew text>"}, ...]}
 """
 
 AUDIO_NOTE = ('The attached audio is the soundtrack for the lines under "translate". Each line has '
@@ -52,6 +72,8 @@ AUDIO_NOTE = ('The attached audio is the soundtrack for the lines under "transla
 NO_AUDIO_NOTE = ("No audio is available for these lines. Rely on the cast list, names and context "
                  "to decide grammatical gender.")
 
+_GENDER = {"type": "string", "enum": ["male", "female", "group", "unknown"]}
+
 RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
@@ -59,8 +81,18 @@ RESPONSE_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"id": {"type": "integer"}, "he": {"type": "string"}},
-                "required": ["id", "he"],
+                # The speaker and listener come before the Hebrew on purpose: the model has to
+                # commit to who is talking to whom, and only then write the gendered forms.
+                "properties": {
+                    "id": {"type": "integer"},
+                    "speaker": {"type": "string"},
+                    "speaker_gender": _GENDER,
+                    "listener": {"type": "string"},
+                    "listener_gender": _GENDER,
+                    "he": {"type": "string"},
+                },
+                "required": ["id", "speaker", "speaker_gender", "listener", "listener_gender", "he"],
+                "propertyOrdering": ["id", "speaker", "speaker_gender", "listener", "listener_gender", "he"],
             },
         },
     },

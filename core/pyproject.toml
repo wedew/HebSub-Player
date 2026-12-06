@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hebsub-core"
-version = "0.1.8"
+version = "0.1.9"
 description = "HebSub Player core service: subtitle pipeline, cache and HTTP API (no UI code)"
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"

@@ -24,6 +24,16 @@ def clean_hebrew(text: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def foreign_letters(text: str) -> str:
+    """The letters in ``text`` that are not Hebrew, in order of appearance, each once.
+    Weaker models now and then slip an Arabic or Persian look-alike into a Hebrew word."""
+    return "".join(dict.fromkeys(c for c in text if c.isalpha() and not "א" <= c <= "ת"))
+
+
+def only_latin(letters: str) -> bool:
+    return all(c.isascii() for c in letters)
+
+
 def validate_translation(batch: Batch, raw: str) -> dict[int, str]:
     """Parse and check the model's JSON answer. Returns {cue id: Hebrew text} holding
     exactly the batch's ids, or raises InvalidTranslation saying what is wrong.
