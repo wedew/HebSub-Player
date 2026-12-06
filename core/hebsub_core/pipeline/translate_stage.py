@@ -43,6 +43,10 @@ def pick_next(pending: list[Batch], playhead_ms: int) -> Batch | None:
     return max(pending, key=lambda batch: batch.start_ms)
 
 
+def _model(backend_name: str) -> str:
+    return backend_name.split(":", 1)[-1]
+
+
 class TranslateStage:
     """Translate the English subtitle to Hebrew, batch by batch, nearest the playhead first.
 
@@ -170,6 +174,11 @@ class TranslateStage:
 
         if ctx.cancelled:
             return  # finished batches are cached; the next play continues from them
+        # The fallback model is weaker: say so, or its mistakes look like the app's own.
+        used = getattr(backend, "active", backend).name
+        if had_work and used != backend.name:
+            add_warning(ctx, f"The daily quota of {_model(backend.name)} ran out, so {_model(used)} translated "
+                             "part of this video; it gets he/she wrong more often")
         missing = len(cues) - len(hebrew)
         if not hebrew:
             add_warning(ctx, f"Showing English: {fatal[0] if fatal else 'the translation produced no usable lines'}")
@@ -177,7 +186,7 @@ class TranslateStage:
         if missing == 0:
             final = [Cue(cue.start, cue.end, hebrew[number]) for number, cue in enumerate(cues, 1)]
             entry.write(entry.hebrew_path, compose_srt(final))
-            entry.update_meta(translation={"backend": backend.name, "audio": bool(video),
+            entry.update_meta(translation={"backend": backend.name, "finished_by": used, "audio": bool(video),
                                            "prompt_version": PROMPT_VERSION, "lines": len(cues)})
             entry.live_path.unlink(missing_ok=True)
             if resumed and not had_work:

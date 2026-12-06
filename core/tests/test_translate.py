@@ -141,6 +141,51 @@ def test_temporary_errors_are_retried_but_fatal_ones_stop(backend):
         translator(backend).translate(batch())
 
 
+def test_a_line_with_letters_of_another_alphabet_is_asked_for_again(backend):
+    # Seen in real output: an Arabic letter in the middle of a Hebrew word.
+    backend.script = [answer(GOOD[:1] + [(2, "מה שلومך?")] + GOOD[2:]), answer([(2, "מה שלומך?")])]
+    result = translator(backend).translate(batch())
+    assert result == dict(GOOD)
+    first, repair = backend.calls
+    assert backend.requested_ids(repair["prompt"]) == [2]  # only the bad line, not the whole batch
+    assert "The translation of id 2" in repair["prompt"] and "has letters that are not Hebrew" in repair["prompt"]
+    context = json.loads(repair["prompt"][repair["prompt"].index("{"):])
+    assert context["context_before"] == [{"en": "Hello there.", "he": "שלום לך."}]
+    assert [line["en"] for line in context["context_after"]] == ["♪", "I'm fine,\nthanks.", "42"]
+
+
+def test_a_line_that_stays_foreign_is_left_in_english_but_a_latin_name_is_kept(backend):
+    arabic = answer([(2, "מה שلومך?")])
+    backend.script = [answer(GOOD[:1] + [(2, "מה שلومך?")] + GOOD[2:]), arabic, arabic, arabic]
+    result = translator(backend).translate(batch())
+    assert sorted(result) == [1, 3, 4, 5, 6] and len(backend.calls) == 4  # never shown with Arabic letters
+
+    backend.calls.clear()
+    latin = answer([(1, "שלום FBI.")])
+    backend.script = [answer([(1, "שלום FBI.")] + GOOD[1:]), latin, latin, latin]
+    assert translator(backend).translate(batch())[1] == "שלום FBI."
+
+    # A service error during the repair must not cost the lines that were fine.
+    backend.script = [answer(GOOD[:1] + [(2, "מה שلومך?")] + GOOD[2:]), BackendError("quota", fatal=True)]
+    assert sorted(translator(backend).translate(batch())) == [1, 3, 4, 5, 6]
+
+
+def test_the_answer_names_speaker_and_listener_before_the_hebrew():
+    from hebsub_core.translate.prompt import RESPONSE_SCHEMA
+
+    item = RESPONSE_SCHEMA["properties"]["translations"]["items"]
+    assert item["propertyOrdering"] == ["id", "speaker", "speaker_gender", "listener", "listener_gender", "he"]
+    assert set(item["required"]) == set(item["properties"])
+    prompt = system_prompt(TITLE)
+    assert "אני בטוחה שאתה יודע" in prompt and "Speakers do not alternate" in prompt
+    assert "Hebrew letters only" in prompt
+    # The extra fields are for the model's reasoning; only the Hebrew is used.
+    raw = json.dumps({"translations": [{"id": i, "speaker": "Maya", "speaker_gender": "female",
+                                        "listener": "Daniel", "listener_gender": "male", "he": he}
+                                       for i, he in GOOD]}, ensure_ascii=False)
+    assert validate_translation(batch(), raw) == dict(GOOD)
+
+
 def test_audio_is_sent_when_given_and_text_only_works_without(backend):
     t = translator(backend)
     t.translate(batch(), audio=b"opus", audio_mime="audio/ogg", audio_start_ms=0)
@@ -353,6 +398,18 @@ def test_fallback_model_takes_over_when_the_daily_quota_is_spent(backend):
     # When the last model is spent too, the quota error surfaces.
     with pytest.raises(BackendError, match="daily quota"):
         translator(FallbackBackend([Spent(), Spent()])).translate(batch())
+
+
+def test_a_translation_finished_by_the_fallback_model_says_so(run_job, store, backend, sample_video):
+    from types import SimpleNamespace
+
+    # What FallbackBackend looks like once the main model's daily quota is spent.
+    backend.name, backend.active = "gemini:strong", SimpleNamespace(name="gemini:weak")
+    store.update({"gemini_api_key": "key"})
+    sidecar(sample_video)
+    job = run_job(path=str(sample_video))
+    assert job["subtitle_lang"] == "he"
+    assert "daily quota of strong ran out, so weak translated" in job["warning"]
 
 
 def test_without_a_tmdb_key_the_translation_carries_a_note(run_job, store, sample_video):
