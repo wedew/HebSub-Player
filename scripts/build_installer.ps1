@@ -12,7 +12,7 @@ $python = Join-Path $root '.venv\Scripts\python.exe'
 $dist = Join-Path $root 'build\dist\HebSubPlayer'
 $vendor = Join-Path $root 'vendor'
 
-foreach ($needed in 'mpv\libmpv-2.dll', 'ffmpeg\bin\ffmpeg.exe', 'ffmpeg\bin\ffprobe.exe', 'alass\bin\alass-cli.exe') {
+foreach ($needed in 'mpv\libmpv-2.dll', 'mpv\vulkan-1.dll', 'mpv\VULKAN-LICENSE.txt','ffmpeg\bin\ffmpeg.exe', 'ffmpeg\bin\ffprobe.exe', 'alass\bin\alass-cli.exe') {
     if (-not (Test-Path (Join-Path $vendor $needed))) { throw "Missing vendor\$needed. Run scripts\fetch_binaries.ps1 first." }
 }
 
@@ -24,6 +24,8 @@ if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed' }
 Write-Host '== Native tools'
 # libmpv goes next to the player; FFmpeg and alass keep the vendor\ layout the service looks for.
 Copy-Item (Join-Path $vendor 'mpv\libmpv-2.dll') $dist
+# libmpv imports vulkan-1.dll, which a PC without a Vulkan graphics driver does not have.
+Copy-Item (Join-Path $vendor 'mpv\vulkan-1.dll') $dist
 $ffmpeg = Join-Path $dist 'vendor\ffmpeg\bin'
 New-Item -ItemType Directory -Force $ffmpeg | Out-Null
 Get-ChildItem (Join-Path $vendor 'ffmpeg\bin') | Where-Object { $_.Name -ne 'ffplay.exe' } | Copy-Item -Destination $ffmpeg

@@ -74,7 +74,7 @@ cannot decode (DTS, TrueHD). Background research is in [docs/webos-plan.md](docs
 |---|---|
 | `core/` | `hebsub-core`: headless FastAPI service that owns the pipeline and the cache. No UI code. |
 | `windows-player/` | `hebsub-player`: PySide6 + mpv app. Starts the core service and talks to it over HTTP only. |
-| `scripts/` | `fetch_binaries.ps1` downloads libmpv, FFmpeg and alass into `vendor/` (git-ignored). `build_installer.ps1` builds the Windows package. |
+| `scripts/` | `fetch_binaries.ps1` downloads libmpv (with the Vulkan loader it needs), FFmpeg and alass into `vendor/` (git-ignored). `build_installer.ps1` builds the Windows package. |
 | `packaging/` | PyInstaller spec, Inno Setup script, and the licence-notice generator. |
 | `docs/` | Design documents. |
 

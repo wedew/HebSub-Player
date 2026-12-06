@@ -34,6 +34,10 @@ mpv (libmpv-2.dll)
   Licence: GPL-2.0-or-later; this build also includes GPL-3.0 parts, so it is used under GPL-3.0.
   {mpv}
 
+Vulkan loader (vulkan-1.dll, needed by libmpv)
+  Licence: Apache-2.0. Licence text: licenses\\vulkan\\LICENSE.txt
+  {vulkan}
+
 FFmpeg (ffmpeg.exe, ffprobe.exe and their DLLs, in vendor\\ffmpeg\\bin)
   Licence: LGPL-3.0 build, run as a separate program. Licence text: licenses\\ffmpeg\\LICENSE.txt
   {ffmpeg}
@@ -166,6 +170,12 @@ def main(build: Path) -> None:
     shutil.copyfile(ROOT / "vendor" / "alass" / "bin" / "LICENSE.txt", out / "alass" / "LICENSE.txt")
     # libmpv is GPL: the same text as HebSub Player's own licence.
     shutil.copyfile(ROOT / "LICENSE", out / "mpv" / "LICENSE-GPL-3.0.txt")
+    # The Vulkan loader is fetched into vendor/mpv, next to the libmpv it serves.
+    vulkan_source = ROOT / "vendor" / "mpv" / "VULKAN-SOURCE.txt"
+    notes["vulkan"] = " ".join(vulkan_source.read_text(encoding="utf-8-sig").split("\n")).strip()
+    (out / "vulkan").mkdir()
+    shutil.copyfile(vulkan_source, out / "vulkan" / "SOURCE.txt")
+    shutil.copyfile(ROOT / "vendor" / "mpv" / "VULKAN-LICENSE.txt", out / "vulkan" / "LICENSE.txt")
 
     lines = [
         "HebSub Player - third-party notices",
