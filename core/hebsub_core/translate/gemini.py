@@ -11,8 +11,10 @@ BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 
 
 class GeminiBackend:
-    def __init__(self, api_key: str, model: str, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(self, api_key: str, model: str, transport: httpx.BaseTransport | None = None,
+                 usage=None) -> None:
         self.model = model
+        self._usage = usage  # GeminiUsage: counts the requests, for the "words left today" estimate
         self.name = f"gemini:{model}"
         self._http = httpx.Client(base_url=BASE_URL, timeout=httpx.Timeout(180, connect=20),
                                   headers={"x-goog-api-key": api_key}, transport=transport)
@@ -38,7 +40,12 @@ class GeminiBackend:
         except httpx.HTTPError as exc:  # network trouble: worth another try
             raise BackendError(f"Could not reach Gemini: {exc}") from exc
         if response.status_code != 200:
-            raise _error(response, self.model)
+            error = _error(response, self.model)
+            if error.daily_quota and self._usage:
+                self._usage.daily_quota_spent(self.model, error.daily_limit)
+            raise error
+        if self._usage:
+            self._usage.add_request(self.model)
         try:
             candidate = response.json()["candidates"][0]
             text = "".join(part.get("text", "") for part in candidate["content"]["parts"])
@@ -74,6 +81,7 @@ def _quota_error(response: httpx.Response, model: str, message: str) -> BackendE
     Gemini's 429 text is the same for both; the difference is in the error details:
     the quota id names the period, and RetryInfo says how long to wait."""
     quota_ids: list[str] = []
+    daily_limit: int | None = None
     retry_seconds: float | None = None
     try:
         details = response.json()["error"].get("details") or []
@@ -82,7 +90,14 @@ def _quota_error(response: httpx.Response, model: str, message: str) -> BackendE
     for detail in details:
         kind = str(detail.get("@type", ""))
         if kind.endswith("QuotaFailure"):
-            quota_ids += [str(v.get("quotaId", "")) for v in detail.get("violations") or []]
+            for violation in detail.get("violations") or []:
+                quota_id = str(violation.get("quotaId", ""))
+                quota_ids.append(quota_id)
+                if "PerDay" in quota_id and "Request" in quota_id:
+                    try:
+                        daily_limit = int(violation.get("quotaValue", ""))
+                    except (TypeError, ValueError):
+                        pass
         elif kind.endswith("RetryInfo"):
             try:
                 retry_seconds = float(str(detail.get("retryDelay", "")).rstrip("s"))
@@ -93,7 +108,7 @@ def _quota_error(response: httpx.Response, model: str, message: str) -> BackendE
         free = any("FreeTier" in quota_id for quota_id in quota_ids)
         hint = " (the free tier allows very few requests a day; enable billing in Google AI Studio for more)" if free else ""
         return BackendError(f'The daily Gemini quota for "{model}" is used up{hint}',
-                            fatal=True, daily_quota=True)
+                            fatal=True, daily_quota=True, daily_limit=daily_limit)
     return BackendError("Gemini is rate-limiting requests", retry_after=min((retry_seconds or 20.0) + 1, 90.0))
 
 

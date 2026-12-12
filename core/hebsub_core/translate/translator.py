@@ -22,11 +22,12 @@ class BackendError(RuntimeError):
     (bad API key, unknown model, exhausted quota) and translation should stop."""
 
     def __init__(self, message: str, *, fatal: bool = False, retry_after: float | None = None,
-                 daily_quota: bool = False) -> None:
+                 daily_quota: bool = False, daily_limit: int | None = None) -> None:
         super().__init__(message)
         self.fatal = fatal
         self.retry_after = retry_after
         self.daily_quota = daily_quota  # another model may still have quota left
+        self.daily_limit = daily_limit  # requests a day the model allows, when the service said
 
 
 class LlmBackend(Protocol):

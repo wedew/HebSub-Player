@@ -174,8 +174,21 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("Export Hebrew subtitle... (Ctrl+E)").triggered.connect(self.export_subtitle)
         menu.addSeparator()
+        # How many words can still be translated today; read again each time the menu opens.
+        self._usage_action = menu.addAction("")
+        self._usage_action.setEnabled(False)
+        menu.aboutToShow.connect(self._refresh_usage)
+        menu.addSeparator()
         menu.addAction("About HebSub Player").triggered.connect(self.show_about)
         return menu
+
+    def _refresh_usage(self) -> None:
+        try:
+            text = self.client.get_usage().get("text", "")
+        except Exception:
+            text = ""
+        self._usage_action.setText(text.rstrip("."))
+        self._usage_action.setVisible(bool(text))
 
     def show_about(self) -> None:
         from . import __version__

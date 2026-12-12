@@ -21,11 +21,13 @@ log = logging.getLogger(__name__)
 PARALLEL_REQUESTS = 3
 
 
-def default_backend(settings: Settings) -> LlmBackend:
+def default_backend(settings: Settings, usage=None) -> LlmBackend:
     models = [settings.gemini_model]
     if settings.gemini_fallback_model and settings.gemini_fallback_model != settings.gemini_model:
         models.append(settings.gemini_fallback_model)
-    return FallbackBackend([GeminiBackend(settings.gemini_api_key, model) for model in models])
+    if usage:
+        usage.use_key(settings.gemini_api_key)
+    return FallbackBackend([GeminiBackend(settings.gemini_api_key, model, usage=usage) for model in models])
 
 
 def pick_next(pending: list[Batch], playhead_ms: int) -> Batch | None:
@@ -65,10 +67,11 @@ class TranslateStage:
     def __init__(self, get_settings: Callable[[], Settings], cache: CacheStore,
                  backend_factory: Callable[[Settings], LlmBackend] | None = None,
                  clip: Callable[[str, int, int], bytes | None] = extract_clip,
-                 parallel: int = PARALLEL_REQUESTS) -> None:
+                 parallel: int = PARALLEL_REQUESTS, usage=None) -> None:
         self._get_settings = get_settings
         self._cache = cache
-        self._backend_factory = backend_factory or default_backend
+        self._usage = usage  # GeminiUsage, or None when nothing is counted
+        self._backend_factory = backend_factory or (lambda settings: default_backend(settings, usage))
         self._clip = clip
         self._parallel = max(1, parallel)
 
@@ -154,6 +157,9 @@ class TranslateStage:
                 except Exception:
                     log.exception("Translation batch %d crashed", batch.index)
                     result = {}
+                if self._usage:
+                    self._usage.add_words(sum(len(line.cue.text.split()) for line in batch.lines
+                                              if line.id in result))
                 if len(result) == len(batch.lines):
                     entry.write(self._batch_path(entry, batch.key(salt)), json.dumps(result, ensure_ascii=False))
                 with lock:

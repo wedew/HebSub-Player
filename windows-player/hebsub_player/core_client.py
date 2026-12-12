@@ -44,6 +44,13 @@ class CoreClient:
             r.raise_for_status()
             return r.json()
 
+    def get_usage(self) -> dict:
+        """The estimate of how many words can still be translated today; ``text`` is ready to show."""
+        with self._client(timeout=3.0) as c:
+            r = c.get("/usage")
+            r.raise_for_status()
+            return r.json()
+
     def get_lan(self) -> dict:
         with self._client() as c:
             r = c.get("/lan")

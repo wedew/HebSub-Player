@@ -95,6 +95,19 @@ class SettingsDialog(QDialog):
         form.addRow(self._note("The fallback model takes over when the main model's daily quota runs out. "
                                "The free tier allows only about 20 requests a day per model; "
                                "an episode needs about 30."))
+        self._daily_requests = self._limit_box(current.get("gemini_daily_requests", 0))
+        form.addRow("Requests a day", self._daily_requests)
+        self._fallback_daily_requests = self._limit_box(current.get("gemini_fallback_daily_requests", 0))
+        form.addRow("Fallback requests a day", self._fallback_daily_requests)
+        try:
+            usage = client.get_usage().get("text", "")
+        except Exception:
+            usage = ""
+        form.addRow(self._note(
+            (f"{usage} " if usage else "") +
+            "This is an estimate: Gemini does not report what is left of a key's quota, so HebSub Player "
+            "counts its own requests. The daily limits are on the rate limit page of Google AI Studio; "
+            "left on Automatic, a limit is learned the first time the quota runs out."))
         layout.addWidget(gemini)
 
         whisper = QGroupBox("When no subtitle can be found", self)
@@ -180,6 +193,14 @@ class SettingsDialog(QDialog):
         label.setToolTip(url)
         return label
 
+    def _limit_box(self, value) -> QSpinBox:
+        """Requests a day a Gemini model allows; 0 is shown as "Automatic"."""
+        box = QSpinBox(self)
+        box.setRange(0, 1_000_000)
+        box.setSpecialValueText("Automatic")
+        box.setValue(int(value or 0))
+        return box
+
     def _note(self, text: str) -> QLabel:
         label = QLabel(text, self)
         label.setWordWrap(True)
@@ -210,6 +231,8 @@ class SettingsDialog(QDialog):
                 "opensubtitles_username": self._os_user.text().strip(),
                 "gemini_model": self._gemini_model.text().strip() or "gemini-3.8-flash",
                 "gemini_fallback_model": self._gemini_fallback.text().strip(),
+                "gemini_daily_requests": self._daily_requests.value(),
+                "gemini_fallback_daily_requests": self._fallback_daily_requests.value(),
                 "whisper_enabled": self._whisper_enabled.isChecked(),
                 "whisper_model": self._whisper_model.currentText().strip() or "small",
                 "save_next_to_video": self._save_next_to_video.isChecked(),

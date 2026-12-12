@@ -25,7 +25,8 @@ def default_stages(settings: SettingsStore, cache: CacheStore, *,
                    steps: Sequence[Step] | None = None,
                    syncers: Sequence[Syncer] | None = None,
                    tmdb_transport=None, opensubtitles_transport=None,
-                   backend_factory=None, clip=None, parallel: int | None = None) -> list[Stage]:
+                   backend_factory=None, clip=None, parallel: int | None = None,
+                   usage=None) -> list[Stage]:
     """The real pipeline. ``steps``/``syncers`` and the transports can be replaced in tests."""
     if steps is None:
         steps = build_steps(
@@ -41,7 +42,7 @@ def default_stages(settings: SettingsStore, cache: CacheStore, *,
         IdentifyStage(settings.load, cache, tmdb_transport=tmdb_transport),
         SearchStage(steps, cache),
         SyncStage(syncers, cache),
-        TranslateStage(settings.load, cache, backend_factory=backend_factory,
+        TranslateStage(settings.load, cache, backend_factory=backend_factory, usage=usage,
                        **({"clip": clip} if clip else {}),
                        **({"parallel": parallel} if parallel else {})),
         SaveStage(settings.load, cache),

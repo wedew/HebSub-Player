@@ -248,9 +248,18 @@
     return !node.files.length && names.length === 1 ? node.folders[names[0]] : null;
   }
 
+  // How many words the PC can still translate today with its Gemini key. The PC writes the
+  // sentence. An older HebSub Player on the PC does not know the question: nothing is shown.
+  function showUsage() {
+    api('GET', '/usage', null, function (error, usage) {
+      $('usage').textContent = !error && usage && usage.text ? usage.text : '';
+    });
+  }
+
   // Loads the list when asked to (or the first time); otherwise shows what is already loaded.
   function showLibrary(reload) {
     show('library');
+    showUsage();
     if (here && reload !== true) { renderFolder(); return; }
     $('list').innerHTML = '';
     $('libraryMsg').textContent = 'Loading... (a large USB drive can take half a minute)';

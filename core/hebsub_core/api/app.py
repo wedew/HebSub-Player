@@ -21,6 +21,7 @@ from ..lan import LanAccess, PairingError
 from ..media import VIDEO_EXTENSIONS, ProbeError, is_video_file, probe
 from ..pipeline import default_stages
 from ..stream import ActiveStreams, StreamError, first_codec, keyframe_before, must_convert_video, open_stream
+from ..usage import GeminiUsage
 from ..subs import compose_srt, compose_vtt, parse_srt, with_rtl_marks
 
 _MEDIA_TYPES = {
@@ -70,6 +71,7 @@ def create_app(
     settings_store: SettingsStore | None = None,
     cache: CacheStore | None = None,
     stages: Sequence[Stage] | None = None,
+    usage: GeminiUsage | None = None,
 ) -> FastAPI:
     """Build the service.
 
@@ -83,7 +85,8 @@ def create_app(
     token = token if token is not None else os.environ.get("HEBSUB_TOKEN") or None
     store = settings_store or SettingsStore()
     cache = cache or CacheStore()
-    manager = JobManager(stages if stages is not None else default_stages(store, cache))
+    usage = usage or GeminiUsage(store.path.parent / "gemini_usage.json")
+    manager = JobManager(stages if stages is not None else default_stages(store, cache, usage=usage))
 
     app = FastAPI(title="HebSub Player core", version=__version__)
     app.state.jobs = manager
@@ -164,6 +167,13 @@ def create_app(
             return store.update(changes).public_view()
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @api.get("/usage")
+    def gemini_usage() -> dict:
+        """An estimate of how many words can still be translated today. ``text`` is the
+        sentence to show; the numbers behind it are there too. It holds no secrets, so
+        paired devices may read it."""
+        return usage.report(store.load())
 
     # --- library --------------------------------------------------------------
     @api.get("/library/folders")

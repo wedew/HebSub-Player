@@ -47,6 +47,10 @@ class Settings(BaseModel):
     gemini_model: str = "gemini-3.8-flash"
     # Used automatically when the main model's daily quota runs out. Empty to disable.
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    # Requests a day each model allows, for the "words left today" estimate. 0: learn it
+    # the first time the quota runs out.
+    gemini_daily_requests: int = Field(20, ge=0)  # the free tier of the default model
+    gemini_fallback_daily_requests: int = Field(0, ge=0)
     # Last-resort transcription. "small" is quick on a CPU; "large-v3-turbo" is more accurate.
     whisper_enabled: bool = True
     whisper_model: str = "small"
